@@ -1,0 +1,18 @@
+[workspace]
+members = ["pqqr", "python"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+license = "Apache-2.0"
+authors = ["Abhinav Gautam <abhinav@codebuckets.in>"]
+repository = "https://github.com/cB-Sigma/pqqr"
+homepage = "https://github.com/cB-Sigma/pqqr"
+
+# ML-DSA is slow unoptimized; tests sign and verify thousands of times.
+[profile.dev.package.fips204]
+opt-level = 3
+[profile.dev.package.sha2]
+opt-level = 3

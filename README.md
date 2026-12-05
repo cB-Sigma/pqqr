@@ -223,6 +223,34 @@ pqqr's Go code compiled to WebAssembly, for browsers and Node 20+, with no
 dependencies. It issues, verifies and draws QR codes the same way the
 command does, and CI checks that the command verifies what it issues.
 
+## Use it from Python
+
+```sh
+pip install pqqr
+```
+
+```python
+import pqqr
+
+issuer = pqqr.Issuer("tickets.example.com/2026")   # makes issuer.key and pqqr-log/ the first time
+for code in issuer.issue(["Admit one. Seat 14", "Admit one. Seat 15"]):
+    open(f"ticket-{code.index}.svg", "w").write(code.svg())
+
+pqqr.Verifier([issuer.vkey]).verify(scanned).text  # raises pqqr.NotVerified if forged
+```
+
+## Use it from Rust
+
+```sh
+cargo add pqqr
+```
+
+The `pqqr` crate makes and checks codes with `Key`, `Log` and `verify`. It is
+a second, independent implementation in Rust (ML-DSA-44 from the `fips204`
+crate), and the Python package is built on it. Both use the same codes, keys
+and logs as the Go command: CI checks them against test vectors from the Go
+code, and has Go and Rust append to one log that Go then verifies and audits.
+
 ## Use it as a Go library
 
 ```go
@@ -271,6 +299,10 @@ penalty rules. [SPEC.md](SPEC.md) has the exact formats.
   link opened and a photo read (with jsQR); it rejects a forged and an
   altered code and flags an unknown issuer; it verifies offline from what it
   fetched before; and it shows a payload with HTML in it as text.
+- **pqqr's own Rust implementation**, in CI: it reaches the same verdict as the
+  Go code on 41 test vectors (forged, altered, witness quorums, malformed and
+  non-canonical codes), written fresh by the Go code each run, and Go and
+  Rust issue into one log that the Go command verifies and audits.
 - RFC 9285's base45 test vectors.
 
 ## Limits

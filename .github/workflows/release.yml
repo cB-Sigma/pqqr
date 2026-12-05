@@ -1,10 +1,15 @@
 name: release
 
-# A v* tag releases everything: the binaries (GoReleaser) and the npm
-# package "pqqr", whose version in npm/package.json must match the tag.
+# A v* tag releases everything: the binaries (GoReleaser), and "pqqr" on
+# npm, crates.io and PyPI. The versions in npm/package.json,
+# rust/Cargo.toml and rust/python/pyproject.toml must match the tag.
+# Each registry job is independent: a failure in one does not stop the
+# others, and each is skipped without its token.
 #
 # Secrets:
-#   NPM_TOKEN  optional  npm token; the npm job is skipped without it
+#   NPM_TOKEN             optional  npm token
+#   CARGO_REGISTRY_TOKEN  optional  crates.io token
+#   PYPI_API_TOKEN        optional  PyPI API token
 
 on:
   push:
@@ -16,7 +21,19 @@ permissions:
   attestations: write  # build provenance
 
 jobs:
+  versions:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Every package carries the tag's version
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          grep -q "\"version\": \"$v\"" npm/package.json
+          grep -q "^version = \"$v\"" rust/Cargo.toml
+          grep -q "^version = \"$v\"" rust/python/pyproject.toml
+
   release:
+    needs: versions
     runs-on: ubuntu-latest
     # Releases need an approval: create a "release" environment with required
     # reviewers (Settings > Environments) and protect v* tags with a ruleset.
@@ -41,6 +58,7 @@ jobs:
           subject-checksums: ./dist/checksums.txt
 
   npm:
+    needs: versions
     runs-on: ubuntu-latest
     environment: release
     permissions:
@@ -67,8 +85,7 @@ jobs:
         if: env.NODE_AUTH_TOKEN != ''
         working-directory: npm
         run: |
-          version="$(node -p 'require("./package.json").version')"
-          test "v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME != npm/package.json $version"; exit 1; }
+          version="${GITHUB_REF_NAME#v}"
           sh build.sh
           npm test
           if npm view "pqqr@$version" version > /dev/null 2>&1; then
@@ -76,3 +93,114 @@ jobs:
           else
             npm publish --access public --provenance
           fi
+
+  crates:
+    needs: versions
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+    env:
+      CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+    steps:
+      - name: Skip notice
+        if: env.CARGO_REGISTRY_TOKEN == ''
+        run: echo "CARGO_REGISTRY_TOKEN is not set; skipping crates.io."
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: env.CARGO_REGISTRY_TOKEN != ''
+      - name: Test and publish
+        if: env.CARGO_REGISTRY_TOKEN != ''
+        working-directory: rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          cargo test -p pqqr
+          v="${GITHUB_REF_NAME#v}"
+          if curl -sf -A "pqqr-release (github.com/cB-Sigma/pqqr)" "https://crates.io/api/v1/crates/pqqr/$v" > /dev/null; then
+            echo "pqqr $v is already on crates.io"
+          else
+            cargo publish -p pqqr
+          fi
+
+  wheels:
+    needs: versions
+    name: wheel ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x86_64,  os: ubuntu-latest,  target: x86_64-unknown-linux-gnu,  manylinux: "2014" }
+          - { name: linux-aarch64, os: ubuntu-latest,  target: aarch64-unknown-linux-gnu, manylinux: "2014" }
+          - { name: macos-arm64,   os: macos-latest,   target: aarch64-apple-darwin,      manylinux: "off" }
+          - { name: macos-x86_64,  os: macos-latest,   target: x86_64-apple-darwin,       manylinux: "off" }
+          - { name: windows-x64,   os: windows-latest, target: x86_64-pc-windows-msvc,    manylinux: "off" }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1
+        with:
+          command: build
+          target: ${{ matrix.target }}
+          manylinux: ${{ matrix.manylinux }}
+          args: --release --out dist --manifest-path rust/python/Cargo.toml
+      - name: Smoke-test the wheel
+        if: matrix.name == 'linux-x86_64' || matrix.name == 'macos-arm64' || matrix.name == 'windows-x64'
+        shell: bash
+        run: |
+          python -m pip install --no-index --find-links dist pqqr
+          python -m pip install pytest==9.2.0
+          cd rust/python/tests && python -m pytest -q .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: wheel-${{ matrix.name }}
+          path: dist/*.whl
+
+  sdist:
+    needs: versions
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1
+        with:
+          command: sdist
+          args: --out dist --manifest-path rust/python/Cargo.toml
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: sdist
+          path: dist/*.tar.gz
+
+  pypi:
+    needs: [wheels, sdist]
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+    env:
+      PYPI_API_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
+    steps:
+      - name: Skip notice
+        if: env.PYPI_API_TOKEN == ''
+        run: echo "PYPI_API_TOKEN is not set; skipping PyPI."
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: env.PYPI_API_TOKEN != ''
+        with:
+          pattern: wheel-*
+          merge-multiple: true
+          path: dist/
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: env.PYPI_API_TOKEN != ''
+        with:
+          name: sdist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
+        if: env.PYPI_API_TOKEN != ''
+        with:
+          password: ${{ env.PYPI_API_TOKEN }}
+          skip-existing: true

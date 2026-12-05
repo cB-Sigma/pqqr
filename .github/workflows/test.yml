@@ -97,6 +97,43 @@ jobs:
           while read -r code; do "$RUNNER_TEMP/pqqr" verify -vkey "$(cat "$x/vkey")" -log "$x/log" -cache "$x/c" "$code" > /dev/null; done < "$x/codes"
           "$RUNNER_TEMP/pqqr" audit -vkey "$(cat "$x/vkey")" -log "$x/log"
 
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.13"
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal -c clippy,rustfmt
+          rustup default stable
+      - name: fmt, clippy, tests (with the Go code's vectors)
+        working-directory: rust
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+          cargo test
+          cargo package -p pqqr --allow-dirty --no-verify --list > /dev/null
+      - name: fresh vectors from the Go code
+        run: |
+          go run ./interop/vectors > "$RUNNER_TEMP/vectors.json"
+          cd rust && PQQR_VECTORS="$RUNNER_TEMP/vectors.json" cargo test --test vectors
+      - name: Go and Rust issue into one log; Go verifies and audits it
+        run: interop/mixed.sh "$RUNNER_TEMP/mixed"
+      - name: the Python package
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          . "$RUNNER_TEMP/venv/bin/activate"
+          pip install --quiet maturin==1.16.0 pytest==9.2.0
+          cd rust/python
+          maturin build --release --out "$RUNNER_TEMP/wheels"
+          pip install --quiet "$RUNNER_TEMP"/wheels/*.whl
+          PQQR_VECTORS="$RUNNER_TEMP/vectors.json" pytest -q tests
+
   goreleaser-check:
     runs-on: ubuntu-latest
     steps:

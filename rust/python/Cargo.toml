@@ -1,0 +1,17 @@
+[package]
+name = "pqqr-python"
+description = "Python bindings for pqqr"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+name = "_pqqr"
+crate-type = ["cdylib"]
+
+[dependencies]
+pqqr = { path = "../pqqr" }
+pyo3 = { version = "0.30", features = ["extension-module", "abi3-py39"] }
