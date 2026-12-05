@@ -1,0 +1,79 @@
+version: 2
+
+project_name: pqqr
+
+before:
+  hooks:
+    - go mod tidy
+    - go test ./...
+
+builds:
+  - main: ./cmd/pqqr
+    binary: pqqr
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.version={{ .Version }}
+    goos: [linux, darwin, windows, freebsd]
+    goarch: [amd64, arm64, arm]
+    goarm: ["7"]
+    ignore:
+      - { goos: darwin, goarch: arm }
+      - { goos: windows, goarch: arm }
+      - { goos: freebsd, goarch: arm }
+
+archives:
+  - # No version in the name, so .../releases/latest/download/<name> always works.
+    name_template: >-
+      {{ .ProjectName }}_{{ .Os }}_{{ .Arch }}{{ with .Arm }}v{{ . }}{{ end }}
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files:
+      - LICENSE
+      - README.md
+      - SPEC.md
+
+checksum:
+  name_template: checksums.txt
+
+sboms:
+  - artifacts: archive
+
+signs:
+  # Keyless signing through GitHub Actions' OIDC identity.
+  - cmd: cosign
+    signature: "${artifact}.sigstore.json"
+    args: ["sign-blob", "--new-bundle-format", "--bundle=${signature}", "${artifact}", "--yes"]
+    artifacts: checksum
+
+nfpms:
+  - package_name: pqqr
+    homepage: https://github.com/cB-Sigma/pqqr
+    maintainer: "[cB]-Sigma <sigma@codebuckets.in>"
+    description: Post-quantum signed QR codes (ML-DSA-44, transparency logs).
+    license: Apache-2.0
+    formats: [deb, rpm, apk]
+    bindir: /usr/bin
+
+release:
+  prerelease: auto
+  footer: |
+    **Verify before you trust.** Every file is in `checksums.txt`, signed keylessly by this repository's release workflow:
+
+    ```sh
+    cosign verify-blob checksums.txt --bundle checksums.txt.sigstore.json \
+      --certificate-identity-regexp '^https://github\.com/cB-Sigma/pqqr/\.github/workflows/release\.yml@refs/tags/v' \
+      --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+      --certificate-github-workflow-repository cB-Sigma/pqqr --certificate-github-workflow-trigger push
+    sha256sum --ignore-missing -c checksums.txt
+    gh attestation verify pqqr_linux_amd64.tar.gz --repo cB-Sigma/pqqr
+    ```
+
+changelog:
+  use: github
+  filters:
+    exclude: ["^docs:", "^test:", "^ci:"]

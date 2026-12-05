@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src *; img-src 'self' data: blob:; style-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>pqqr verifier</title>
+<link rel="stylesheet" href="style.css">
+<link rel="manifest" href="manifest.json">
+</head>
+<body>
+<header>
+  <h1>pqqr <span>verifier</span></h1>
+  <p class="sub">Checks QR codes signed with ML-DSA-44, a post-quantum signature. Everything runs in this page; nothing you scan is sent anywhere.</p>
+</header>
+
+<main>
+  <section id="result" class="result idle" aria-live="polite">
+    <div class="badge" id="badge">Scan a code</div>
+    <div id="detail"></div>
+    <pre id="payload" hidden></pre>
+  </section>
+
+  <section class="scan">
+    <button id="scan" type="button">Scan with camera</button>
+    <video id="video" playsinline muted hidden></video>
+    <canvas id="canvas" hidden></canvas>
+    <label class="file">or read a photo <input id="photo" type="file" accept="image/*"></label>
+    <details>
+      <summary>Paste a code</summary>
+      <textarea id="text" rows="4" placeholder="PQ1:... or a link with #pq1."></textarea>
+      <button id="check" type="button">Check</button>
+    </details>
+  </section>
+
+  <section class="issuers">
+    <h2>Trusted issuers</h2>
+    <p class="hint">A code verifies only if its issuer's key is here. Get the key from the issuer, from somewhere you trust: not from the code.</p>
+    <ul id="issuerList"></ul>
+    <details>
+      <summary>Add an issuer</summary>
+      <label>Verifier key <input id="newKey" placeholder="tickets.example.com/2026+1a2b3c4d+Bl..." autocomplete="off" spellcheck="false"></label>
+      <label>Log URL <input id="newURL" placeholder="https://tickets.example.com/2026 (default: https:// and the key's name)" autocomplete="off" spellcheck="false"></label>
+      <label>Witness keys, one a line <textarea id="newWitnesses" rows="2" spellcheck="false"></textarea></label>
+      <label>Witnesses required <input id="newQuorum" type="number" min="0" value="0"></label>
+      <button id="add" type="button">Add</button>
+      <p id="addError" class="error" hidden></p>
+    </details>
+  </section>
+</main>
+
+<footer>
+  <a href="https://github.com/cB-Sigma/pqqr">pqqr</a> · open source, Apache-2.0 · <span id="status">loading…</span>
+</footer>
+
+<script src="wasm_exec.js"></script>
+<script src="jsQR.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

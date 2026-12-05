@@ -1,0 +1,9 @@
+{
+  "name": "pqqr verifier",
+  "short_name": "pqqr",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#fafaf7",
+  "theme_color": "#111111",
+  "icons": []
+}

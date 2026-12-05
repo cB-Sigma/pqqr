@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "description": "The pqqr verifier page's one dependency: a QR decoder for browsers without BarcodeDetector.",
+  "dependencies": {
+    "jsqr": "1.4.0"
+  }
+}
