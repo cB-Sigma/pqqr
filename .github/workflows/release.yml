@@ -1,8 +1,13 @@
 name: release
 
-# A v* tag releases everything: the binaries (GoReleaser), and "pqqr" on
-# npm, crates.io and PyPI. The versions in npm/package.json,
-# rust/Cargo.toml and rust/python/pyproject.toml must match the tag.
+# Releases everything: the binaries (GoReleaser), and "pqqr" on npm,
+# crates.io and PyPI. Two ways to start it:
+#   * Actions > release > Run workflow, on main: the version is read from
+#     rust/Cargo.toml, and the run creates the tag vX.Y.Z itself. It refuses a
+#     version that already has a tag: bump the version first.
+#   * Push a tag vX.Y.Z.
+# npm/package.json, rust/Cargo.toml and rust/python/pyproject.toml must all
+# carry the version.
 # Each registry job is independent: a failure in one does not stop the
 # others, and each is skipped without its token.
 #
@@ -14,6 +19,7 @@ name: release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write      # the GitHub release
@@ -23,14 +29,31 @@ permissions:
 jobs:
   versions:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: Every package carries the tag's version
+      - name: Every package carries one version
+        id: v
         run: |
-          v="${GITHUB_REF_NAME#v}"
+          v="$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' rust/Cargo.toml)"
+          test -n "$v"
           grep -q "\"version\": \"$v\"" npm/package.json
-          grep -q "^version = \"$v\"" rust/Cargo.toml
           grep -q "^version = \"$v\"" rust/python/pyproject.toml
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            test "v$v" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME != version $v"; exit 1; }
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - name: Tag the release (when started by hand)
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          v="${{ steps.v.outputs.version }}"
+          test "$GITHUB_REF_NAME" = main || { echo "run it on main"; exit 1; }
+          if git ls-remote --exit-code --tags origin "refs/tags/v$v" > /dev/null; then
+            echo "v$v is already tagged; bump the version first"; exit 1
+          fi
+          git tag "v$v" "$GITHUB_SHA"
+          git push origin "v$v"
 
   release:
     needs: versions
@@ -42,6 +65,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
+          ref: v${{ needs.versions.outputs.version }}
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: go.mod
@@ -85,7 +109,7 @@ jobs:
         if: env.NODE_AUTH_TOKEN != ''
         working-directory: npm
         run: |
-          version="${GITHUB_REF_NAME#v}"
+          version="${{ needs.versions.outputs.version }}"
           sh build.sh
           npm test
           if npm view "pqqr@$version" version > /dev/null 2>&1; then
@@ -115,7 +139,7 @@ jobs:
           rustup toolchain install stable --profile minimal
           rustup default stable
           cargo test -p pqqr
-          v="${GITHUB_REF_NAME#v}"
+          v="${{ needs.versions.outputs.version }}"
           if curl -sf -A "pqqr-release (github.com/cB-Sigma/pqqr)" "https://crates.io/api/v1/crates/pqqr/$v" > /dev/null; then
             echo "pqqr $v is already on crates.io"
           else
