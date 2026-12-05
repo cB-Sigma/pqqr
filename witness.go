@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"golang.org/x/mod/sumdb/note"
 	"golang.org/x/mod/sumdb/tlog"
@@ -125,7 +124,7 @@ func cosignNote(signed []byte, w *Signer) ([]byte, error) {
 // Only valid signatures by the given witnesses are added, one per witness.
 // It returns the number of signatures added.
 func (l *Log) AddCosignatures(witnesses []*Verifier, files []string) (int, error) {
-	unlock, err := lockDir(l.Dir)
+	unlock, err := l.Store.Lock()
 	if err != nil {
 		return 0, err
 	}
@@ -142,13 +141,13 @@ func (l *Log) AddCosignatures(witnesses []*Verifier, files []string) (int, error
 		}
 		var target string
 		if s, err := parseSubtreeText([]byte(text)); err == nil {
-			target = filepath.Join(l.Dir, filepath.FromSlash(SubtreePath(s.Start, s.End)))
+			target = SubtreePath(s.Start, s.End)
 		} else if _, err := ParseCheckpoint([]byte(text)); err == nil {
-			target = filepath.Join(l.Dir, "checkpoint")
+			target = "checkpoint"
 		} else {
 			return added, fmt.Errorf("%s: not a checkpoint or a subtree note", f)
 		}
-		mine, err := os.ReadFile(target)
+		mine, err := l.Store.ReadFile(target)
 		if err != nil {
 			return added, err
 		}
@@ -157,7 +156,7 @@ func (l *Log) AddCosignatures(witnesses []*Verifier, files []string) (int, error
 			return added, err
 		}
 		if myText != text {
-			if strings.HasSuffix(target, "checkpoint") {
+			if target == "checkpoint" {
 				continue // cosigns an older checkpoint
 			}
 			return added, fmt.Errorf("%s: its subtree differs from the log's", f)
@@ -178,7 +177,7 @@ func (l *Log) AddCosignatures(witnesses []*Verifier, files []string) (int, error
 			merged, mySigs = candidate, append(mySigs, sig)
 			added++
 		}
-		if err := writeFile(target, merged); err != nil {
+		if err := l.Store.WriteFile(target, merged); err != nil {
 			return added, err
 		}
 	}

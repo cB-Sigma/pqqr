@@ -8,11 +8,9 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"golang.org/x/mod/sumdb/note"
 	"golang.org/x/mod/sumdb/tlog"
@@ -28,8 +26,11 @@ import (
 //	subtrees                    every subtree published, "start end" a line
 //
 // Nothing in it is secret: entries are salted commitments, not payloads.
+//
+// The files are kept in a Store: a directory (CreateLog, OpenLog), or memory
+// (NewMemStore), as in a browser.
 type Log struct {
-	Dir    string
+	Store  Store
 	Origin string
 	Signer *Signer
 }
@@ -43,25 +44,33 @@ func CreateLog(dir string, signer *Signer) (*Log, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
-	l := &Log{Dir: dir, Origin: signer.Name(), Signer: signer}
-	if _, err := os.Stat(filepath.Join(dir, "checkpoint")); err == nil {
-		return nil, fmt.Errorf("pqqr: %s already holds a log", dir)
+	return CreateLogIn(DirStore(dir), signer)
+}
+
+// CreateLogIn starts an empty log in a store, which must not hold one already.
+func CreateLogIn(st Store, signer *Signer) (*Log, error) {
+	l := &Log{Store: st, Origin: signer.Name(), Signer: signer}
+	if _, err := st.ReadFile("checkpoint"); err == nil {
+		return nil, fmt.Errorf("pqqr: %s already holds a log", st)
 	}
 	signed, err := note.Sign(&note.Note{Text: Checkpoint{l.Origin, 0, emptyHash}.String()}, signer)
 	if err != nil {
 		return nil, err
 	}
-	return l, writeFile(filepath.Join(dir, "checkpoint"), signed)
+	return l, st.WriteFile("checkpoint", signed)
 }
 
 // OpenLog opens the log in dir, signing as signer, whose name is the origin.
-func OpenLog(dir string, signer *Signer) *Log {
-	return &Log{Dir: dir, Origin: signer.Name(), Signer: signer}
+func OpenLog(dir string, signer *Signer) *Log { return OpenLogIn(DirStore(dir), signer) }
+
+// OpenLogIn opens the log in a store.
+func OpenLogIn(st Store, signer *Signer) *Log {
+	return &Log{Store: st, Origin: signer.Name(), Signer: signer}
 }
 
 // Checkpoint reads and verifies the log's latest checkpoint.
 func (l *Log) Checkpoint() (Checkpoint, []byte, error) {
-	signed, err := os.ReadFile(filepath.Join(l.Dir, "checkpoint"))
+	signed, err := l.Store.ReadFile("checkpoint")
 	if err != nil {
 		return Checkpoint{}, nil, err
 	}
@@ -74,7 +83,7 @@ func (l *Log) Checkpoint() (Checkpoint, []byte, error) {
 		return Checkpoint{}, nil, err
 	}
 	if c.Origin != l.Origin {
-		return Checkpoint{}, nil, fmt.Errorf("pqqr: the log in %s is %s, not %s", l.Dir, c.Origin, l.Origin)
+		return Checkpoint{}, nil, fmt.Errorf("pqqr: the log in %s is %s, not %s", l.Store, c.Origin, l.Origin)
 	}
 	return c, signed, nil
 }
@@ -91,7 +100,7 @@ func (l *Log) Issue(payloads [][]byte) ([]*Code, error) {
 			return nil, fmt.Errorf("pqqr: a payload of %d bytes is over the limit of %d", len(p), MaxPayload)
 		}
 	}
-	unlock, err := lockDir(l.Dir)
+	unlock, err := l.Store.Lock()
 	if err != nil {
 		return nil, err
 	}
@@ -104,7 +113,7 @@ func (l *Log) Issue(payloads [][]byte) ([]*Code, error) {
 	if err := l.repair(old); err != nil {
 		return nil, err
 	}
-	tiles := dirTiles(l.Dir)
+	tiles := storeTiles{l.Store}
 	var base tlog.HashReader = tlog.HashReaderFunc(func([]int64) ([]tlog.Hash, error) {
 		return nil, errors.New("pqqr: empty log")
 	})
@@ -137,7 +146,7 @@ func (l *Log) Issue(payloads [][]byte) ([]*Code, error) {
 		if err != nil {
 			return nil, err
 		}
-		if err := writeFile(filepath.Join(l.Dir, tilePath(t, false)), data); err != nil {
+		if err := l.Store.WriteFile(tilePath(t, false), data); err != nil {
 			return nil, err
 		}
 		if t.L != 0 {
@@ -148,7 +157,7 @@ func (l *Log) Issue(payloads [][]byte) ([]*Code, error) {
 		if first < old.Size { // a partial bundle to extend
 			prev := t
 			prev.W = int(old.Size - first)
-			if bundle, err = os.ReadFile(filepath.Join(l.Dir, tilePath(prev, true))); err != nil {
+			if bundle, err = l.Store.ReadFile(tilePath(prev, true)); err != nil {
 				return nil, err
 			}
 		}
@@ -157,7 +166,7 @@ func (l *Log) Issue(payloads [][]byte) ([]*Code, error) {
 			bundle = binary.BigEndian.AppendUint16(bundle, uint16(len(e)))
 			bundle = append(bundle, e...)
 		}
-		if err := writeFile(filepath.Join(l.Dir, tilePath(t, true)), bundle); err != nil {
+		if err := l.Store.WriteFile(tilePath(t, true), bundle); err != nil {
 			return nil, err
 		}
 	}
@@ -173,7 +182,7 @@ func (l *Log) Issue(payloads [][]byte) ([]*Code, error) {
 		if err != nil {
 			return nil, err
 		}
-		if err := writeFile(filepath.Join(l.Dir, SubtreePath(s[0], s[1])), signed); err != nil {
+		if err := l.Store.WriteFile(SubtreePath(s[0], s[1]), signed); err != nil {
 			return nil, err
 		}
 		listing = fmt.Appendf(listing, "%d %d\n", s[0], s[1])
@@ -194,10 +203,10 @@ func (l *Log) Issue(payloads [][]byte) ([]*Code, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := writeFile(filepath.Join(l.Dir, "checkpoint"), signed); err != nil {
+	if err := l.Store.WriteFile("checkpoint", signed); err != nil {
 		return nil, err
 	}
-	if err := appendFile(filepath.Join(l.Dir, "subtrees"), listing); err != nil {
+	if err := appendFile(l.Store, "subtrees", listing); err != nil {
 		return nil, err
 	}
 	return codes, nil
@@ -208,31 +217,28 @@ func (l *Log) Issue(payloads [][]byte) ([]*Code, error) {
 // removed, and subtrees in the log but missing from the listing are added.
 func (l *Log) repair(cp Checkpoint) error {
 	listed := map[string]bool{}
-	list, err := os.ReadFile(filepath.Join(l.Dir, "subtrees"))
+	list, err := l.Store.ReadFile("subtrees")
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	for _, line := range strings.Split(string(list), "\n") {
 		listed[line] = true
 	}
-	entries, err := os.ReadDir(filepath.Join(l.Dir, "subtree"))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
+	names, err := l.Store.List("subtree")
 	if err != nil {
 		return err
 	}
 	type rng struct{ start, end int64 }
 	var missing []rng
-	for _, e := range entries {
-		a, b, ok := strings.Cut(e.Name(), "-")
+	for _, name := range names {
+		a, b, ok := strings.Cut(name, "-")
 		start, err1 := parseDecimal(a)
 		end, err2 := parseDecimal(b)
 		if !ok || err1 != nil || err2 != nil {
 			continue
 		}
 		if end > cp.Size {
-			if err := os.Remove(filepath.Join(l.Dir, "subtree", e.Name())); err != nil {
+			if err := l.Store.Remove("subtree/" + name); err != nil {
 				return err
 			}
 			continue
@@ -249,7 +255,7 @@ func (l *Log) repair(cp Checkpoint) error {
 	if len(add) == 0 {
 		return nil
 	}
-	return appendFile(filepath.Join(l.Dir, "subtrees"), add)
+	return appendFile(l.Store, "subtrees", add)
 }
 
 // SubtreePath is where a log keeps the signed note for subtree [start, end).
@@ -317,15 +323,18 @@ func (o *overlay) ReadHashes(idx []int64) ([]tlog.Hash, error) {
 	return out, nil
 }
 
-// dirTiles reads tiles from a log directory.
-type dirTiles string
+// StoreTiles reads a log's tiles from its store, for tlog.TileHashReader.
+func StoreTiles(st Store) tlog.TileReader { return storeTiles{st} }
 
-func (d dirTiles) Height() int { return tileHeight }
+// storeTiles reads tiles from a log's store.
+type storeTiles struct{ st Store }
 
-func (d dirTiles) ReadTiles(tiles []tlog.Tile) ([][]byte, error) {
+func (d storeTiles) Height() int { return tileHeight }
+
+func (d storeTiles) ReadTiles(tiles []tlog.Tile) ([][]byte, error) {
 	out := make([][]byte, len(tiles))
 	for i, t := range tiles {
-		b, err := os.ReadFile(filepath.Join(string(d), tilePath(t, false)))
+		b, err := d.st.ReadFile(tilePath(t, false))
 		if err != nil {
 			return nil, err
 		}
@@ -334,62 +343,12 @@ func (d dirTiles) ReadTiles(tiles []tlog.Tile) ([][]byte, error) {
 	return out, nil
 }
 
-func (d dirTiles) SaveTiles([]tlog.Tile, [][]byte) {}
+func (d storeTiles) SaveTiles([]tlog.Tile, [][]byte) {}
 
-// writeFile replaces path atomically.
-func writeFile(path string, data []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(filepath.Dir(path), ".tmp-")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	if _, err := f.Write(data); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Chmod(0o644); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(f.Name(), path); err != nil {
-		return err
-	}
-	if d, err := os.Open(filepath.Dir(path)); err == nil {
-		d.Sync() // make the rename durable; not supported everywhere
-		d.Close()
-	}
-	return nil
-}
-
-func appendFile(path string, data []byte) error {
-	old, err := os.ReadFile(path)
+func appendFile(st Store, name string, data []byte) error {
+	old, err := st.ReadFile(name)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	return writeFile(path, append(old, data...))
-}
-
-// lockDir keeps two issuers from appending to one log at once.
-func lockDir(dir string) (func(), error) {
-	path := filepath.Join(dir, ".lock")
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-	if err != nil {
-		if errors.Is(err, fs.ErrExist) {
-			return nil, fmt.Errorf("pqqr: %s is locked: another issue is running, or one crashed (then remove the file)", path)
-		}
-		return nil, err
-	}
-	fmt.Fprintf(f, "%d %s\n", os.Getpid(), time.Now().UTC().Format(time.RFC3339))
-	f.Close()
-	return func() { os.Remove(path) }, nil
+	return st.WriteFile(name, append(old, data...))
 }

@@ -221,7 +221,7 @@ func TestIssueAndVerify(t *testing.T) {
 	}
 
 	// The tiles verify against the checkpoint, and hold every record.
-	r := tlog.TileHashReader(tlog.Tree{N: cp.Size, Hash: cp.Hash}, dirTiles(dir))
+	r := tlog.TileHashReader(tlog.Tree{N: cp.Size, Hash: cp.Hash}, storeTiles{DirStore(dir)})
 	for _, c := range all {
 		p, err := tlog.ProveRecord(cp.Size, c.Index, r)
 		if err != nil {

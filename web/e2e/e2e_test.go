@@ -4,8 +4,10 @@
 package e2e
 
 import (
+	"archive/zip"
 	"crypto/mldsa"
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -15,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/cB-Sigma/pqqr"
+	"golang.org/x/mod/sumdb/tlog"
 )
 
 func TestVerifierPage(t *testing.T) {
@@ -73,6 +76,7 @@ func TestVerifierPage(t *testing.T) {
 		"unknown":  unknown[0].String(),
 		"logURL":   logSrv,
 		"offline1": codes[1].String(),
+		"zip":      filepath.Join(t.TempDir(), "log.zip"),
 	}
 	in, _ := json.Marshal(cases)
 	cmd := exec.Command("node", "e2e.cjs")
@@ -81,6 +85,32 @@ func TestVerifierPage(t *testing.T) {
 	t.Logf("%s", out)
 	if err != nil {
 		t.Fatal(err)
+	}
+
+	// The log issued in the page, downloaded: its checkpoint, signed, and
+	// tiles that hash to its root.
+	z, err := zip.OpenReader(cases["zip"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer z.Close()
+	files := map[string][]byte{}
+	for _, f := range z.File {
+		r, _ := f.Open()
+		files[f.Name], _ = io.ReadAll(r)
+		r.Close()
+	}
+	text, _, _ := strings.Cut(string(files["checkpoint"]), "\n\n")
+	cp, err := pqqr.ParseCheckpoint([]byte(text + "\n"))
+	if err != nil || cp.Origin != "demo.example/2026" || cp.Size != 3 {
+		t.Fatalf("downloaded checkpoint %+v: %v", cp, err)
+	}
+	if _, ok := files["subtree/2-3"]; !ok {
+		t.Fatalf("downloaded log: no subtree/2-3 in %v", len(files))
+	}
+	r := tlog.TileHashReader(tlog.Tree{N: cp.Size, Hash: cp.Hash}, pqqr.StoreTiles(pqqr.NewMemStore(files)))
+	if _, err := tlog.TreeHash(cp.Size, r); err != nil {
+		t.Fatalf("downloaded tiles: %v", err)
 	}
 }
 

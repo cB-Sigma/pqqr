@@ -35,3 +35,12 @@ li small { color: var(--muted); display: block; }
 .error { color: var(--bad); font-size: 0.9rem; }
 footer { color: var(--muted); font-size: 0.8rem; margin: 2rem auto; }
 footer a { color: inherit; }
+label.check { display: flex; gap: 0.5rem; align-items: center; }
+label.check input { display: inline; width: auto; margin: 0; }
+code.key { display: block; font: 0.8rem ui-monospace, monospace; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 0.5rem; overflow-wrap: anywhere; user-select: all; max-height: 4.6em; overflow: hidden; margin-bottom: 0.4rem; }
+.issued { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: 0.7rem; margin: 0.7rem 0; }
+.issued figure { margin: 0; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 0.5rem; }
+.issued img { width: 100%; display: block; background: #fff; border-radius: 4px; }
+.issued figcaption { font-size: 0.85rem; margin: 0.3rem 0; overflow-wrap: anywhere; }
+.issued code { display: block; font-size: 0.65rem; color: var(--muted); max-height: 3.2em; overflow: hidden; overflow-wrap: anywhere; margin-bottom: 0.3rem; }
+.row { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.7rem 0; }

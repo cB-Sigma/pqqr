@@ -193,6 +193,36 @@ a standard, self-contained proof that the record is in the log at its latest
 checkpoint. Any tlog-proof verifier can check it. The log is plain tlog-tiles,
 readable by any tlog client.
 
+### Make codes in a browser
+
+The [same page](https://cb-sigma.github.io/pqqr/) makes codes too: type what
+the code should say, press **Make QR code**, and save the SVG. The signing key
+is made in the browser the first time and stays there, and codes made there
+verify there at once. For anyone else to verify them, host the log (under
+**Advanced**) and give them the key.
+
+## Use it from JavaScript
+
+```sh
+npm install pqqr
+```
+
+```js
+import * as pqqr from "pqqr";
+
+const { privateKey, vkey } = await pqqr.generateKey("tickets.example.com/2026");
+let log = await pqqr.createLog(privateKey);                     // {path: bytes}: serve these at the origin
+const { codes, files } = await pqqr.issue(privateKey, log, ["Admit one"]);
+const { svg } = await pqqr.qr(codes[0].text);
+
+const v = await pqqr.verifyOnline(codes[0].text, { issuers: [{ vkey }] });
+v.text; // "Admit one"
+```
+
+pqqr's Go code compiled to WebAssembly, for browsers and Node 20+, with no
+dependencies. It issues, verifies and draws QR codes the same way the
+command does, and CI checks that the command verifies what it issues.
+
 ## Use it as a Go library
 
 ```go

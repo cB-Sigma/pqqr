@@ -12,18 +12,28 @@ import (
 // Key files are PKCS#8 ML-DSA-44 private keys in PEM, with the key's name (a
 // log's origin, or a witness's name) in a "Name" header.
 
-// GenerateKeyFile makes a new ML-DSA-44 key named name and writes it to path,
-// which must not exist, readable only by its owner.
-func GenerateKeyFile(path, name string) (*Signer, error) {
+// GenerateKey makes a new ML-DSA-44 key named name, and returns it with its
+// PEM encoding, the form of a key file.
+func GenerateKey(name string) (*Signer, []byte, error) {
 	key, err := mldsa.GenerateKey(mldsa.MLDSA44())
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	s, err := NewSigner(name, key)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	der, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		return nil, nil, err
+	}
+	return s, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Headers: map[string]string{"Name": name}, Bytes: der}), nil
+}
+
+// GenerateKeyFile makes a new ML-DSA-44 key named name and writes it to path,
+// which must not exist, readable only by its owner.
+func GenerateKeyFile(path, name string) (*Signer, error) {
+	s, data, err := GenerateKey(name)
 	if err != nil {
 		return nil, err
 	}
@@ -31,7 +41,7 @@ func GenerateKeyFile(path, name string) (*Signer, error) {
 	if err != nil {
 		return nil, err
 	}
-	err = pem.Encode(f, &pem.Block{Type: "PRIVATE KEY", Headers: map[string]string{"Name": name}, Bytes: der})
+	_, err = f.Write(data)
 	if err == nil {
 		err = f.Sync()
 	}
@@ -51,21 +61,30 @@ func LoadKeyFile(path string) (*Signer, error) {
 	if err != nil {
 		return nil, err
 	}
+	s, err := ParseKey(data)
+	if err != nil {
+		return nil, fmt.Errorf("%w (%s)", err, path)
+	}
+	return s, nil
+}
+
+// ParseKey reads a key in the PEM form GenerateKey returns.
+func ParseKey(data []byte) (*Signer, error) {
 	block, _ := pem.Decode(data)
 	if block == nil || block.Type != "PRIVATE KEY" {
-		return nil, fmt.Errorf("pqqr: %s: not a PEM private key", path)
+		return nil, errors.New("pqqr: not a PEM private key")
 	}
 	k, err := x509.ParsePKCS8PrivateKey(block.Bytes)
 	if err != nil {
-		return nil, fmt.Errorf("pqqr: %s: %w", path, err)
+		return nil, fmt.Errorf("pqqr: %w", err)
 	}
 	key, ok := k.(*mldsa.PrivateKey)
 	if !ok {
-		return nil, fmt.Errorf("pqqr: %s: not an ML-DSA-44 key", path)
+		return nil, errors.New("pqqr: not an ML-DSA-44 key")
 	}
 	name := block.Headers["Name"]
 	if name == "" {
-		return nil, errors.New("pqqr: " + path + ": no Name header")
+		return nil, errors.New("pqqr: the key has no Name header")
 	}
 	return NewSigner(name, key)
 }

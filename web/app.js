@@ -8,6 +8,7 @@ const $ = (id) => document.getElementById(id);
 const store = window.localStorage;
 const USER_ISSUERS = "pqqr:issuers";
 let siteIssuers = []; // from issuers.json beside this page, if the site has one
+let P; // pqqr's functions, from pqqr.wasm
 
 // --- issuers -------------------------------------------------------------
 
@@ -16,7 +17,9 @@ function userIssuers() {
 }
 
 function allIssuers() {
-  return siteIssuers.map((i) => ({ ...i, site: true })).concat(userIssuers());
+  const own = issuing();
+  const mine = own ? [{ vkey: own.vkey, witnesses: [], quorum: 0, local: true }] : [];
+  return mine.concat(siteIssuers.map((i) => ({ ...i, site: true })), userIssuers());
 }
 
 function issuerFor(origin) {
@@ -43,7 +46,7 @@ function renderIssuers() {
     const name = document.createElement("strong");
     name.textContent = pqqrParseKey(i.vkey).name;
     const small = document.createElement("small");
-    small.textContent = logURL(i) + (i.quorum ? ` · ${i.quorum} of ${i.witnesses.length} witnesses` : "") + (i.site ? " · trusted by this site" : "");
+    small.textContent = (i.local ? "issued in this browser" : logURL(i)) + (i.quorum ? ` · ${i.quorum} of ${i.witnesses.length} witnesses` : "") + (i.site ? " · trusted by this site" : "");
     div.append(name, small);
     li.append(div);
     const sync = document.createElement("button");
@@ -51,8 +54,8 @@ function renderIssuers() {
     sync.textContent = "Sync";
     sync.title = "Fetch every batch now, to verify offline later";
     sync.onclick = () => syncIssuer(i, sync);
-    li.append(sync);
-    if (!i.site) {
+    if (!i.local) li.append(sync);
+    if (!i.site && !i.local) {
       const rm = document.createElement("button");
       rm.className = "small";
       rm.textContent = "Remove";
@@ -150,10 +153,15 @@ async function verify(text) {
   show("idle", "Checking…", `${info.origin}, record ${info.index}`);
   const key = noteKey(info.origin, info.path);
   let note = store.getItem(key);
+  if (issuer.local) {
+    const f = issuing().files[info.path];
+    if (!f) return show("bad", "NOT VERIFIED", `The log in this browser has no batch ${info.path.slice(8)}: it did not issue this code.`);
+    note = new TextDecoder().decode(b64dec(f));
+  }
   let fetched = false;
   const check = (n) => pqqrVerify(text, issuer.vkey, issuer.witnesses || [], issuer.quorum || 0, n);
   let res = note ? check(note) : null;
-  if (!res || res.error) {
+  if ((!res || res.error) && !issuer.local) {
     try {
       note = await fetchText(logURL(issuer) + "/" + info.path);
       fetched = true;
@@ -167,8 +175,9 @@ async function verify(text) {
     }
     if (fetched) res = check(note);
   }
+  if (!res) return show("bad", "NOT VERIFIED", "No signed batch for this code.");
   if (res.error) return show("bad", "NOT VERIFIED", res.error);
-  if (fetched) store.setItem(key, note);
+  if (fetched && !issuer.local) store.setItem(key, note);
   const payload = res.text ? res.payload : "(binary payload, base64) " + res.payloadBase64;
   show("ok", "VERIFIED", `Issued by ${res.origin}, record ${res.index}. Signed with ML-DSA-44.`, payload);
 }
@@ -245,12 +254,138 @@ async function readPhoto(file) {
   verify(text);
 }
 
+
+// --- issuing -----------------------------------------------------------------
+
+const ISSUING = "pqqr:issuing"; // {privateKey, vkey, files: {path: base64}}
+
+function b64enc(u8) {
+  let s = "";
+  for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+function b64dec(s) {
+  return Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+}
+
+function issuing() {
+  try { return JSON.parse(store.getItem(ISSUING) || "null"); } catch { return null; }
+}
+
+function logFiles(own) {
+  const out = {};
+  for (const [k, v] of Object.entries(own.files)) out[k] = b64dec(v);
+  return out;
+}
+
+function download(name, bytes, type) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([bytes], { type }));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+function issueError(msg) {
+  $("issueError").textContent = (msg || "").replace(/^pqqr: /, "");
+  $("issueError").hidden = !msg;
+}
+
+function renderIssuing() {
+  const own = issuing();
+  $("issueSetup").hidden = !!own;
+  $("issueReady").hidden = !own;
+  if (own) {
+    $("issueOrigin").textContent = P.parseKey(own.vkey).name;
+    $("issueVkey").textContent = own.vkey;
+    const cp = new TextDecoder().decode(b64dec(own.files.checkpoint)).split("\n");
+    $("issueCount").textContent = `${cp[1]} codes so far`;
+  }
+  renderIssuers();
+}
+
+function createIssuer() {
+  issueError("");
+  let name = $("issueName").value.trim().replace(/^https?:\/\//, "").replace(/\/+$/, "");
+  if (!name) {
+    const r = crypto.getRandomValues(new Uint8Array(4));
+    name = "pqqr.local/" + Array.from(r, (b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  const k = P.generateKey(name);
+  if (k.error) { issueError(k.error); return false; }
+  const log = P.createLog(k.privateKey);
+  if (log.error) { issueError(log.error); return false; }
+  const files = {};
+  for (const [p, b] of Object.entries(log.files)) files[p] = b64enc(b);
+  store.setItem(ISSUING, JSON.stringify({ privateKey: k.privateKey, vkey: k.vkey, files }));
+  renderIssuing();
+  return true;
+}
+
+function issueCodes() {
+  issueError("");
+  if (!issuing() && !createIssuer()) return;
+  const own = issuing();
+  const payloads = $("payloads").value.split("\n").map((s) => s.trim()).filter(Boolean);
+  if (payloads.length === 0) return issueError("Write what the code should say.");
+  if (payloads.length > 1000) return issueError("At most 1,000 codes at a time here.");
+  const link = $("asLink").checked ? location.origin + location.pathname : null;
+  const r = P.issue(own.privateKey, logFiles(own), payloads, link);
+  if (r.error) return issueError(r.error);
+  for (const [p, b] of Object.entries(r.changes)) {
+    if (b === null) delete own.files[p];
+    else own.files[p] = b64enc(b);
+  }
+  try {
+    store.setItem(ISSUING, JSON.stringify(own));
+  } catch (e) {
+    return issueError("This browser's storage is full; these codes were not kept. Download the log and use the pqqr command.");
+  }
+  const out = $("issued");
+  out.replaceChildren();
+  r.codes.forEach((c, i) => {
+    const text = c.link || c.text;
+    const q = P.qr(text);
+    const fig = document.createElement("figure");
+    if (!q.error) {
+      const img = document.createElement("img");
+      img.src = URL.createObjectURL(new Blob([q.svg], { type: "image/svg+xml" }));
+      img.alt = "QR code for: " + payloads[i];
+      fig.append(img);
+    }
+    const cap = document.createElement("figcaption");
+    cap.textContent = payloads[i];
+    const code = document.createElement("code");
+    code.textContent = text;
+    const dl = document.createElement("button");
+    dl.className = "small";
+    dl.textContent = "SVG";
+    dl.onclick = () => download(`pqqr-${c.index}.svg`, q.svg, "image/svg+xml");
+    fig.append(cap, code, dl);
+    out.append(fig);
+  });
+  $("payloads").value = "";
+  renderIssuing();
+}
+
+function forgetIssuer() {
+  if (!confirm("Forget this key and its log? Download them first if you want to keep issuing as this name.")) return;
+  store.removeItem(ISSUING);
+  $("issued").replaceChildren();
+  renderIssuing();
+}
+
 // --- start -----------------------------------------------------------------
 
 async function start() {
   const go = new Go();
   const wasm = await WebAssembly.instantiateStreaming(fetch("pqqr.wasm"), go.importObject);
   go.run(wasm.instance);
+  P = globalThis.__pqqr;
+  window.pqqrParse = P.parse;
+  window.pqqrVerify = P.verify;
+  window.pqqrParseKey = P.parseKey;
   try {
     const r = await fetch("issuers.json", { cache: "no-cache" });
     if (r.ok) {
@@ -259,7 +394,18 @@ async function start() {
         .map((i) => ({ vkey: i.vkey, url: i.url || "", witnesses: i.witnesses || [], quorum: i.quorum || 0 }));
     }
   } catch {}
-  renderIssuers();
+  renderIssuing();
+  $("createIssuer").onclick = createIssuer;
+  $("issueBtn").onclick = issueCodes;
+  $("forgetIssuer").onclick = forgetIssuer;
+  $("copyVkey").onclick = async (e) => {
+    try { await navigator.clipboard.writeText(issuing().vkey); e.target.textContent = "Copied"; } catch { e.target.textContent = "Select the key to copy it"; }
+  };
+  $("downloadLog").onclick = () => {
+    const own = issuing();
+    download(P.parseKey(own.vkey).name.replace(/[^A-Za-z0-9.-]+/g, "_") + "-log.zip", P.zip(logFiles(own)), "application/zip");
+  };
+  $("downloadKey").onclick = () => download("issuer.key", issuing().privateKey, "application/x-pem-file");
   $("status").textContent = "ready";
   $("scan").onclick = scan;
   $("check").onclick = () => verify($("text").value);

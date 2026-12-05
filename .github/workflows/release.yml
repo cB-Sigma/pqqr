@@ -1,5 +1,11 @@
 name: release
 
+# A v* tag releases everything: the binaries (GoReleaser) and the npm
+# package "pqqr", whose version in npm/package.json must match the tag.
+#
+# Secrets:
+#   NPM_TOKEN  optional  npm token; the npm job is skipped without it
+
 on:
   push:
     tags: ["v*"]
@@ -33,3 +39,40 @@ jobs:
       - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
         with:
           subject-checksums: ./dist/checksums.txt
+
+  npm:
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      id-token: write   # npm provenance
+    env:
+      NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+    steps:
+      - name: Skip notice
+        if: env.NODE_AUTH_TOKEN == ''
+        run: echo "NPM_TOKEN is not set; skipping npm."
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: env.NODE_AUTH_TOKEN != ''
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        if: env.NODE_AUTH_TOKEN != ''
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: env.NODE_AUTH_TOKEN != ''
+        with:
+          node-version: "22"
+          registry-url: https://registry.npmjs.org
+      - name: Build, test and publish
+        if: env.NODE_AUTH_TOKEN != ''
+        working-directory: npm
+        run: |
+          version="$(node -p 'require("./package.json").version')"
+          test "v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME != npm/package.json $version"; exit 1; }
+          sh build.sh
+          npm test
+          if npm view "pqqr@$version" version > /dev/null 2>&1; then
+            echo "pqqr $version is already on npm"
+          else
+            npm publish --access public --provenance
+          fi

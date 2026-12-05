@@ -1,6 +1,6 @@
 // Keeps the verifier's own files, so it opens and verifies synced issuers
 // with no network. Logs are fetched by the page, not cached here.
-const CACHE = "pqqr-v1";
+const CACHE = "pqqr-v2";
 const FILES = ["./", "index.html", "style.css", "app.js", "wasm_exec.js", "jsQR.js", "pqqr.wasm", "manifest.json"];
 
 self.addEventListener("install", (e) => {

@@ -16,6 +16,32 @@
 </header>
 
 <main>
+  <section class="issue">
+    <h2>Make a QR code</h2>
+    <label>What the code says, one code a line <textarea id="payloads" rows="3" placeholder="Admit one. Hall 2, row C, seat 14"></textarea></label>
+    <button id="issueBtn" type="button">Make QR code</button>
+    <p id="issueError" class="error" hidden></p>
+    <div id="issued" class="issued"></div>
+    <details id="advanced">
+      <summary>Advanced: the signing key</summary>
+      <p class="hint">Codes are signed with a post-quantum key made in this browser the first time you make a code. It stays here. They verify on this device at once. For other devices to verify them, host the log online under the name below, and give verifiers the key.</p>
+      <div id="issueSetup">
+        <label>Name the key will sign as: where you will host the log, without https:// (optional) <input id="issueName" placeholder="tickets.example.com/2026" autocomplete="off" spellcheck="false"></label>
+        <button id="createIssuer" type="button" class="small">Make the key now</button>
+      </div>
+      <div id="issueReady" hidden>
+        <p class="hint">Signing as <strong id="issueOrigin"></strong>, <span id="issueCount"></span>. Verifier key:</p>
+        <code id="issueVkey" class="key"></code>
+        <button id="copyVkey" type="button" class="small">Copy the key</button>
+        <label class="check"><input id="asLink" type="checkbox"> Make codes as links to this page, for phones with no verifier</label>
+        <div class="row">
+          <button id="downloadLog" type="button" class="small">Download the log (.zip)</button>
+          <button id="downloadKey" type="button" class="small">Download the key</button>
+          <button id="forgetIssuer" type="button" class="small">Forget this key</button>
+        </div>
+      </div>
+    </details>
+  </section>
   <section id="result" class="result idle" aria-live="polite">
     <div class="badge" id="badge">Scan a code</div>
     <div id="detail"></div>

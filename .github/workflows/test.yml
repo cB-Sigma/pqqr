@@ -72,6 +72,31 @@ jobs:
         working-directory: web/e2e
         run: PQQR_E2E=1 go test -v .
 
+  npm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: build and test the npm package
+        working-directory: npm
+        run: |
+          sh build.sh
+          npm test
+          npm pack --dry-run
+      - name: codes issued by the npm package verify with the pqqr command
+        run: |
+          mkdir -p "$RUNNER_TEMP/x"
+          (cd npm && PQQR_EXPORT="$RUNNER_TEMP/x" node --test test/node.test.mjs)
+          go build -o "$RUNNER_TEMP/pqqr" ./cmd/pqqr
+          x="$RUNNER_TEMP/x"
+          while read -r code; do "$RUNNER_TEMP/pqqr" verify -vkey "$(cat "$x/vkey")" -log "$x/log" -cache "$x/c" "$code" > /dev/null; done < "$x/codes"
+          "$RUNNER_TEMP/pqqr" audit -vkey "$(cat "$x/vkey")" -log "$x/log"
+
   goreleaser-check:
     runs-on: ubuntu-latest
     steps:

@@ -1,0 +1,56 @@
+{
+  "name": "pqqr",
+  "version": "0.1.0",
+  "description": "Post-quantum signed QR codes that still scan: issue and verify codes signed with ML-DSA-44 through a transparency log, in the browser or Node. WebAssembly, no dependencies.",
+  "license": "Apache-2.0",
+  "author": "Abhinav Gautam <abhinav@codebuckets.in>",
+  "homepage": "https://cb-sigma.github.io/pqqr/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cB-Sigma/pqqr.git",
+    "directory": "npm"
+  },
+  "bugs": "https://github.com/cB-Sigma/pqqr/issues",
+  "keywords": [
+    "qr",
+    "qr-code",
+    "post-quantum",
+    "ml-dsa",
+    "fips-204",
+    "signature",
+    "transparency-log",
+    "merkle-tree",
+    "tickets",
+    "verifiable-credentials",
+    "wasm"
+  ],
+  "type": "module",
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./pqqr.wasm": "./pqqr.wasm"
+  },
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "wasm_exec.js",
+    "pqqr.wasm",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "sideEffects": [
+    "./wasm_exec.js"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "sh build.sh",
+    "test": "node --test test/node.test.mjs"
+  }
+}
