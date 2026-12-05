@@ -4,9 +4,9 @@
 #   curl -fsSL https://raw.githubusercontent.com/cB-Sigma/pqqr/main/install.sh | sh
 #
 # Settings, as environment variables:
-#   PQTSA_VERSION            a release tag such as v0.1.0 (default: the latest release)
-#   PQTSA_INSTALL_DIR        where to put the binary (default: /usr/local/bin)
-#   PQTSA_REQUIRE_SIGNATURE  set to 1 to refuse to install unless the release's
+#   PQQR_VERSION            a release tag such as v0.1.0 (default: the latest release)
+#   PQQR_INSTALL_DIR        where to put the binary (default: /usr/local/bin)
+#   PQQR_REQUIRE_SIGNATURE  set to 1 to refuse to install unless the release's
 #                            signature or provenance can be checked
 #
 # The archive is always checked against the release's checksums.txt. That
@@ -20,9 +20,9 @@ set -eu
 # part-way runs nothing.
 main() {
   repo="cB-Sigma/pqqr"
-  dir="${PQTSA_INSTALL_DIR:-/usr/local/bin}"
-  version="${PQTSA_VERSION:-}"
-  require_sig="${PQTSA_REQUIRE_SIGNATURE:-0}"
+  dir="${PQQR_INSTALL_DIR:-/usr/local/bin}"
+  version="${PQQR_VERSION:-}"
+  require_sig="${PQQR_REQUIRE_SIGNATURE:-0}"
 
   os=$(uname -s | tr '[:upper:]' '[:lower:]')
   case "$os" in
@@ -76,19 +76,19 @@ main() {
 
   if command -v cosign >/dev/null 2>&1; then
     fetch "$base/checksums.txt.sigstore.json" "$tmp/checksums.txt.sigstore.json" || die "no signature for checksums.txt"
-    # Only the release workflow, run by a pushed v* tag in this repository.
+    # Only this repository's release workflow, run by a pushed v* tag or
+    # started by hand on main (where it makes the tag itself).
     cosign verify-blob "$tmp/checksums.txt" --bundle "$tmp/checksums.txt.sigstore.json" \
-      --certificate-identity-regexp "^https://github\\.com/cB-Sigma/pqqr/\\.github/workflows/release\\.yml@refs/tags/v" \
+      --certificate-identity-regexp "^https://github\\.com/cB-Sigma/pqqr/\\.github/workflows/release\\.yml@refs/(tags/v.+|heads/main)$" \
       --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-      --certificate-github-workflow-repository "$repo" \
-      --certificate-github-workflow-trigger push >&2 \
+      --certificate-github-workflow-repository "$repo" >&2 \
       || die "checksums.txt is not signed by $repo's release workflow"
     say "signature verified: built by $repo's release workflow"
   elif command -v gh >/dev/null 2>&1 && gh attestation verify "$tmp/$name" --repo "$repo" \
       --signer-workflow "$repo/.github/workflows/release.yml" >/dev/null 2>&1; then
     say "build provenance verified with gh"
   elif [ "$require_sig" = 1 ]; then
-    die "PQTSA_REQUIRE_SIGNATURE=1, but neither cosign nor gh could verify the release"
+    die "PQQR_REQUIRE_SIGNATURE=1, but neither cosign nor gh could verify the release"
   else
     say "checksum verified; install cosign or gh to also verify who built it"
   fi
@@ -99,13 +99,13 @@ main() {
   target="$dir"
   [ -d "$target" ] || target=$(dirname "$dir")
   if [ ! -w "$target" ] && [ "$(id -u)" != 0 ]; then
-    command -v sudo >/dev/null 2>&1 || die "$dir is not writable; set PQTSA_INSTALL_DIR"
+    command -v sudo >/dev/null 2>&1 || die "$dir is not writable; set PQQR_INSTALL_DIR"
     sudo=sudo
   fi
   $sudo mkdir -p "$dir"
   $sudo install -m 0755 "$tmp/pqqr" "$dir/pqqr"
   say "installed $("$dir/pqqr" version) to $dir/pqqr"
-  say "next: pqqr init -name NAME (to run a TSA) or pqqr stamp -tsa URL FILE"
+  say "next: pqqr init -origin example.com/tickets, then pqqr issue \"some text\""
 }
 
 say() { printf 'pqqr install: %s\n' "$*" >&2; }

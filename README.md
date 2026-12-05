@@ -72,13 +72,113 @@ cosign. A verifier can require their cosignatures. Then even someone holding
 the issuer's key cannot issue codes outside the public log without the
 witnesses seeing it.
 
-## Quick start
+## Install
 
-Install (Linux, macOS, FreeBSD; checks the release signature when `cosign` or `gh` is installed):
+pqqr comes as a command-line tool (`pqqr`), a web page, and libraries for
+JavaScript, Python, Rust and Go. They all make and check the same codes, so
+pick whichever fits; a code issued by one verifies in all the others.
+
+| You want to | Use | Install |
+|---|---|---|
+| Issue or check codes from a terminal or script | the `pqqr` command | see below, by platform |
+| Make or check codes with nothing installed | the web page | open [cb-sigma.github.io/pqqr](https://cb-sigma.github.io/pqqr/) |
+| Build pqqr into a web or Node app | [`pqqr-wasm`](https://www.npmjs.com/package/pqqr-wasm) | `npm install pqqr-wasm` |
+| Build pqqr into a Python app | [`pqqr`](https://pypi.org/project/pqqr/) | `pip install pqqr` |
+| Build pqqr into a Rust app | [`pqqr`](https://crates.io/crates/pqqr) | `cargo add pqqr` |
+| Build pqqr into a Go app | `github.com/cB-Sigma/pqqr` | `go get github.com/cB-Sigma/pqqr` |
+
+### The `pqqr` command
+
+Each [release](https://github.com/cB-Sigma/pqqr/releases/latest) has a
+single static binary for Linux (x86-64, ARM64, ARMv7), macOS (Intel, Apple
+silicon), Windows (x86-64, ARM64) and FreeBSD (x86-64, ARM64), with no
+dependencies.
+
+**Linux, macOS, FreeBSD**, with the install script:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/cB-Sigma/pqqr/main/install.sh | sh
 ```
+
+It picks the right build, checks it against the release's `checksums.txt`, and
+checks who built it when `cosign` or `gh` is installed. It installs to
+`/usr/local/bin` (asking for `sudo` if it needs to). To change that, set these
+before `sh`: `PQQR_INSTALL_DIR=~/.local/bin`, `PQQR_VERSION=v0.1.1` for a
+given release, or `PQQR_REQUIRE_SIGNATURE=1` to refuse a release whose
+builder cannot be checked.
+
+**Debian, Ubuntu** (`.deb`), **Fedora, RHEL, openSUSE** (`.rpm`), **Alpine** (`.apk`):
+
+```sh
+v=0.1.1 arch=amd64    # or arm64, armv7
+url=https://github.com/cB-Sigma/pqqr/releases/download/v$v
+
+curl -fsSLO $url/pqqr_${v}_linux_$arch.deb && sudo apt install ./pqqr_${v}_linux_$arch.deb
+sudo dnf install $url/pqqr_${v}_linux_$arch.rpm
+curl -fsSLO $url/pqqr_${v}_linux_$arch.apk && sudo apk add --allow-untrusted pqqr_${v}_linux_$arch.apk
+```
+
+These put `pqqr` in `/usr/bin` and let the package manager remove it later.
+
+**Windows**, in PowerShell (use `arm64` in place of `amd64` on ARM):
+
+```powershell
+$dir = "$env:LOCALAPPDATA\Programs\pqqr"
+Invoke-WebRequest https://github.com/cB-Sigma/pqqr/releases/latest/download/pqqr_windows_amd64.zip -OutFile "$env:TEMP\pqqr.zip"
+Expand-Archive -Force "$env:TEMP\pqqr.zip" $dir
+[Environment]::SetEnvironmentVariable("Path", [Environment]::GetEnvironmentVariable("Path", "User") + ";$dir", "User")
+```
+
+Open a new terminal, then run `pqqr version`.
+
+**Any platform with Go 1.27 or later:**
+
+```sh
+go install github.com/cB-Sigma/pqqr/cmd/pqqr@latest
+```
+
+**By hand:** download the archive for your platform from the
+[release page](https://github.com/cB-Sigma/pqqr/releases/latest), unpack it,
+and put `pqqr` (`pqqr.exe` on Windows) somewhere on your `PATH`. On macOS, a
+binary downloaded with a browser is quarantined; clear that with
+`xattr -d com.apple.quarantine pqqr`.
+
+Check it worked:
+
+```sh
+pqqr version
+pqqr help
+```
+
+### Check a download
+
+Every release file is listed in `checksums.txt`, which this repository's
+release workflow signs with [Sigstore](https://www.sigstore.dev/), so you can
+check that a download is the one GitHub Actions built from this repository:
+
+```sh
+cosign verify-blob checksums.txt --bundle checksums.txt.sigstore.json \
+  --certificate-identity-regexp '^https://github\.com/cB-Sigma/pqqr/\.github/workflows/release\.yml@refs/(tags/v.+|heads/main)$' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-github-workflow-repository cB-Sigma/pqqr
+sha256sum --ignore-missing -c checksums.txt        # shasum -a 256 on macOS
+gh attestation verify pqqr_linux_amd64.tar.gz --repo cB-Sigma/pqqr   # or, with the GitHub CLI
+```
+
+### The libraries
+
+| Package | Needs | Runs on |
+|---|---|---|
+| `npm install pqqr-wasm` | Node 20+ or a current browser | anywhere WebAssembly runs; no native code, no dependencies |
+| `pip install pqqr` | Python 3.9+ | prebuilt wheels for Linux (x86-64, ARM64; glibc 2.17+), macOS (Intel, Apple silicon) and Windows x86-64; elsewhere pip builds from source, which needs [Rust](https://rustup.rs) |
+| `cargo add pqqr` | Rust 1.80+ | anywhere Rust does; pure Rust |
+| `go get github.com/cB-Sigma/pqqr` | Go 1.27+ | anywhere Go does; pure Go |
+
+How to use each is under [Use it from JavaScript](#use-it-from-javascript),
+[Python](#use-it-from-python), [Rust](#use-it-from-rust) and
+[Go](#use-it-as-a-go-library).
+
+## Quick start
 
 ### Issue codes
 
@@ -245,6 +345,19 @@ pqqr.Verifier([issuer.vkey]).verify(scanned).text  # raises pqqr.NotVerified if 
 cargo add pqqr
 ```
 
+```rust
+use pqqr::{DirStore, Key, Log, Policy};
+
+let key = Key::generate("tickets.example.com/2026")?;
+std::fs::write("issuer.key", key.to_pem())?;
+let mut log = Log::create(DirStore::new("log")?, key.clone())?;
+let codes = log.issue(&[b"Admit one. Seat 14".to_vec()])?;
+std::fs::write("ticket.svg", pqqr::qr_svg(&codes[0].to_text())?)?;
+
+let policy = Policy::new(&key.vkey())?;
+let code = pqqr::verify(&scanned, &policy, &log.subtree_note(&codes[0])?)?;
+```
+
 The `pqqr` crate makes and checks codes with `Key`, `Log` and `verify`. It is
 a second, independent implementation in Rust (ML-DSA-44 from the `fips204`
 crate), and the Python package is built on it. Both use the same codes, keys
@@ -265,6 +378,32 @@ vkey, _ := pqqr.ParseVerifier(os.Getenv("PQQR_VKEY"))
 client := &pqqr.Client{Policies: []*pqqr.Policy{{Issuer: vkey, URL: "https://tickets.example.com/2026"}}}
 code, err := client.Verify(ctx, scanned) // code.Payload is what the issuer vouches for
 ```
+
+## Build from source
+
+You need Go 1.27+ for the command, the web page and the npm package; Rust
+1.80+ for the crate and the Python package; Node 20+ for the page and the npm
+package; and Python 3.9+ with [maturin](https://www.maturin.rs) for the
+Python package.
+
+```sh
+git clone https://github.com/cB-Sigma/pqqr && cd pqqr
+
+go build -o pqqr ./cmd/pqqr && ./pqqr version     # the command
+go test ./...                                       # Go tests
+
+web/build.sh /tmp/site && python3 -m http.server -d /tmp/site 8080
+                                                    # the web page, at http://localhost:8080
+(cd npm && sh build.sh && npm test)                 # the npm package
+(cd rust && cargo test)                             # the Rust crate
+(cd rust/python && python3 -m venv .venv && . .venv/bin/activate \
+  && pip install maturin pytest && maturin develop && pytest)   # the Python package
+```
+
+The page's camera works on `localhost` or over HTTPS; browsers refuse it on
+other plain-HTTP addresses. `interop/mixed.sh` has Go and Rust write one log
+and checks it, and `go run ./interop/vectors > testdata/vectors.json`
+rewrites the test vectors every implementation is checked against.
 
 ## How a code is built
 
