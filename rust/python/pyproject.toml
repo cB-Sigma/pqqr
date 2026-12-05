@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "pqqr"
-version = "0.1.0"
+version = "0.1.1"
 description = "Post-quantum signed QR codes that still scan: make and verify QR codes signed with ML-DSA-44 through a transparency log."
 readme = "README.md"
 license = "Apache-2.0"

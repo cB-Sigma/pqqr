@@ -63,7 +63,7 @@ def test_cache(tmp_path):
 
 @pytest.mark.skipif(not VECTORS.exists(), reason="no vectors")
 def test_go_vectors():
-    for v in json.loads(VECTORS.read_text())["vectors"]:
+    for v in json.loads(VECTORS.read_text(encoding="utf-8"))["vectors"]:
         try:
             got = pqqr.verify(v["text"], v["issuer"], v["subtree"], witnesses=v["witnesses"], quorum=v["quorum"])
             result = "ok"

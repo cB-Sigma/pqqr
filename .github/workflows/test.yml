@@ -134,6 +134,22 @@ jobs:
           pip install --quiet "$RUNNER_TEMP"/wheels/*.whl
           PQQR_VECTORS="$RUNNER_TEMP/vectors.json" pytest -q tests
 
+  python-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.13"
+      - name: the Python package on Windows
+        shell: bash
+        run: |
+          python -m pip install --quiet maturin==1.16.0 pytest==9.2.0
+          cd rust/python
+          maturin build --release --out dist
+          python -m pip install --quiet dist/*.whl
+          python -m pytest -q tests
+
   goreleaser-check:
     runs-on: ubuntu-latest
     steps:

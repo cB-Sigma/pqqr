@@ -1,6 +1,6 @@
 {
-  "name": "pqqr",
-  "version": "0.1.0",
+  "name": "pqqr-wasm",
+  "version": "0.1.1",
   "description": "Post-quantum signed QR codes that still scan: issue and verify codes signed with ML-DSA-44 through a transparency log, in the browser or Node. WebAssembly, no dependencies.",
   "license": "Apache-2.0",
   "author": "Abhinav Gautam <abhinav@codebuckets.in>",

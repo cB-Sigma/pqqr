@@ -34,7 +34,7 @@ from . import _pqqr
 from ._pqqr import Error, Malformed, NotVerified
 
 __all__ = ["Issuer", "Code", "Verifier", "Verified", "verify", "qr_svg", "qr_matrix", "Error", "NotVerified", "Malformed"]
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 
 def qr_svg(text: str) -> str:
@@ -80,7 +80,7 @@ class Issuer:
         self.log_dir = Path(log_dir)
         self.key_file = Path(key_file)
         if self.key_file.exists():
-            self._pem = self.key_file.read_text()
+            self._pem = self.key_file.read_text(encoding="utf-8")
             key_name, self.vkey = _pqqr.key_info(self._pem)
             if name is not None and name != key_name:
                 raise Error(f"{self.key_file} is the key of {key_name}, not {name}")
@@ -89,7 +89,7 @@ class Issuer:
                 name = "pqqr.local/" + secrets.token_hex(4)
             self._pem, self.vkey = _pqqr.generate_key(name)
             fd = os.open(self.key_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-            with os.fdopen(fd, "w") as f:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
                 f.write(self._pem)
         self.name = _pqqr.key_name(self.vkey)
         """The log's origin."""

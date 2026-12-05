@@ -204,11 +204,11 @@ verify there at once. For anyone else to verify them, host the log (under
 ## Use it from JavaScript
 
 ```sh
-npm install pqqr
+npm install pqqr-wasm
 ```
 
 ```js
-import * as pqqr from "pqqr";
+import * as pqqr from "pqqr-wasm";
 
 const { privateKey, vkey } = await pqqr.generateKey("tickets.example.com/2026");
 let log = await pqqr.createLog(privateKey);                     // {path: bytes}: serve these at the origin

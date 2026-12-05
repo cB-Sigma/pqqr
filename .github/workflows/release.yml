@@ -1,6 +1,6 @@
 name: release
 
-# Releases everything: the binaries (GoReleaser), and "pqqr" on npm,
+# Releases everything: the binaries (GoReleaser), and pqqr on npm (as pqqr-wasm),
 # crates.io and PyPI. Two ways to start it:
 #   * Actions > release > Run workflow, on main: the version is read from
 #     rust/Cargo.toml, and the run creates the tag vX.Y.Z itself. It refuses a
@@ -112,8 +112,8 @@ jobs:
           version="${{ needs.versions.outputs.version }}"
           sh build.sh
           npm test
-          if npm view "pqqr@$version" version > /dev/null 2>&1; then
-            echo "pqqr $version is already on npm"
+          if npm view "pqqr-wasm@$version" version > /dev/null 2>&1; then
+            echo "pqqr-wasm $version is already on npm"
           else
             npm publish --access public --provenance
           fi

@@ -7,7 +7,7 @@ of Merkle proof instead of a 2.4 KB signature. This package is
 for browsers and Node 20+, with no dependencies.
 
 ```js
-import * as pqqr from "pqqr";
+import * as pqqr from "pqqr-wasm";
 
 // Issue
 const { privateKey, vkey } = await pqqr.generateKey("tickets.example.com/2026");
